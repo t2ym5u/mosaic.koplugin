@@ -15,4 +15,8 @@ return {
     -- Same text as the sudoku family: the progress dialog shown while a
     -- puzzle is generated.
     ["Generating puzzle…"] = { fr = "Génération de la grille…", es = "Generando el puzle…", de = "Rätsel wird erzeugt…" },
+    ["Board"] = { fr = "Plateau", es = "Tablero", de = "Brett" },
+    ["Board: %1"] = { fr = "Plateau : %1", es = "Tablero: %1", de = "Brett: %1" },
+    ["Squares"] = { fr = "Carrés", es = "Cuadrados", de = "Quadrate" },
+    ["Hexagons"] = { fr = "Hexagones", es = "Hexágonos", de = "Sechsecke" },
 }

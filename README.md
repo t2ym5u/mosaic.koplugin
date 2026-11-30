@@ -15,6 +15,7 @@ The shaded cells form a picture.
 ## Features
 
 - **Four sizes** — 8×8, 10×10, 12×12, 15×15
+- **Hexagonal board** (option) — a number counts its cell and the six around it
 - **Three difficulty levels** — every puzzle has exactly one solution, proven
   by a logical solver at generation. Easy is solvable one clue at a time;
   Medium needs reasoning on two overlapping clues somewhere; Hard has fewer

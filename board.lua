@@ -11,6 +11,14 @@ local UndoStack = require("undo_stack")
 local Timer     = require("timer")
 local Hint      = require("hint")
 local Solver    = lrequire("solver")
+local Topology  = require("grid_topology")
+
+-- Board of hexagons (grid = "hex", a menu option): each clue counts its
+-- cell and the six around it. nil topology = the square board.
+local function topologyFor(grid, n)
+    if grid ~= "hex" then return nil end
+    return Topology.new{ kind = "hex", rows = n, cols = n }
+end
 
 local floor = math.floor
 
@@ -75,7 +83,12 @@ local function randomPicture(n)
     return h
 end
 
-local function neighbourSum(grid, n, r, c)
+local function neighbourSum(grid, n, r, c, topo)
+    if topo then
+        local s = grid[r][c]
+        for _, p in ipairs(topo:neighbours(r, c)) do s = s + grid[p.r][p.c] end
+        return s
+    end
     local s = 0
     for dr = -1, 1 do
         for dc = -1, 1 do
@@ -100,8 +113,11 @@ MosaicBoard.__index = MosaicBoard
 function MosaicBoard:new(opts)
     opts = opts or {}
     local n = opts.n or DEFAULT_N
+    local grid = opts.grid == "hex" and "hex" or "square"
     local obj = setmetatable({
         n          = n,
+        grid       = grid,
+        topo       = topologyFor(grid, n),
         difficulty = opts.difficulty or DEFAULT_DIFFICULTY,
         clues      = {},   -- clues[r][c] = 0..9, or -1 for no clue
         solution   = {},   -- solution[r][c] = 1 shaded / 0 empty
@@ -130,9 +146,9 @@ function MosaicBoard:_attempt(phases, progress)
     local clues = {}
     for r = 1, n do
         clues[r] = {}
-        for c = 1, n do clues[r][c] = neighbourSum(sol, n, r, c) end
+        for c = 1, n do clues[r][c] = neighbourSum(sol, n, r, c, self.topo) end
     end
-    local model = Solver.buildModel(clues, n)
+    local model = Solver.buildModel(clues, n, self.topo)
     if not Solver.solvesAt(model, phases[1]) then return nil end
 
     local order = {}
@@ -270,9 +286,17 @@ end
 -- Queries
 -- ---------------------------------------------------------------------------
 
--- For the clue at r,c: shaded and undecided counts in its 3x3 block.
+-- For the clue at r,c: shaded and undecided counts in its 3x3 block (its
+-- cell and six neighbours on hexagons).
 function MosaicBoard:clueCounts(r, c)
     local n, s, u = self.n, 0, 0
+    if self.topo then
+        for _, x in ipairs(Solver.neighbourhood(r, c, n, self.topo)) do
+            local v = self.cells[floor((x - 1) / n) + 1][(x - 1) % n + 1]
+            if v == SHADED then s = s + 1 elseif v == UNKNOWN then u = u + 1 end
+        end
+        return s, u
+    end
     for dr = -1, 1 do
         for dc = -1, 1 do
             local rr, cc = r + dr, c + dc
@@ -366,7 +390,7 @@ function MosaicBoard:findHint()
     local step, reason = gridHint(self)
     if not step or step.kind == "mistake" then return step, reason end
     local n = self.n
-    local model = Solver.buildModel(self.clues, n)
+    local model = Solver.buildModel(self.clues, n, self.topo)
     for level = 1, 3 do
         local val = Solver.newValues(model)
         for r = 1, n do
@@ -408,6 +432,7 @@ function MosaicBoard:serialize()
     return {
         version    = 1,
         n          = n,
+        grid       = self.grid ~= "square" and self.grid or nil,
         difficulty = self.difficulty,
         clues      = copyGrid(self.clues, n),
         solution   = copyGrid(self.solution, n),
@@ -428,6 +453,8 @@ function MosaicBoard:load(data)
         end
     end
     self.n          = n
+    self.grid       = data.grid == "hex" and "hex" or "square"
+    self.topo       = topologyFor(self.grid, n)
     self.difficulty = data.difficulty or DEFAULT_DIFFICULTY
     self.clues      = copyGrid(data.clues, n)
     self.solution   = copyGrid(data.solution, n)

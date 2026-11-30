@@ -40,6 +40,8 @@ Controls:
 • Hold a cell to mark it empty directly.
 
 A number turns grey once its block is complete and correct, and is framed when its block can no longer be right.
+
+Hexagons (menu, Board): a number counts its cell and the six around it; a number that can no longer be right gets a ring.
 ]])
 
 local GAME_RULES_FR = [[
@@ -57,6 +59,8 @@ Commandes :
 • Maintenez le doigt sur une case pour la marquer vide directement.
 
 Un nombre devient gris quand son bloc est complet et juste, et s'encadre quand son bloc ne peut plus être juste.
+
+Hexagones (menu, Plateau) : un nombre compte sa case et les six qui l'entourent ; un nombre qui ne peut plus être juste est entouré d'un cercle.
 ]]
 
 local MosaicScreen = ScreenBase:extend{}
@@ -71,7 +75,8 @@ end
 
 function MosaicScreen:init()
     local state = self.plugin:loadState()
-    self.board  = MosaicBoard:new{ n = self.plugin:getSetting("grid_n", 10) }
+    self.board  = MosaicBoard:new{ n = self.plugin:getSetting("grid_n", 10),
+                                  grid = self.plugin:getSetting("grid", "square") }
     if not self.board:load(state) then
         local diff = self.plugin:getSetting("difficulty", "medium")
         GenProgress.run(function(on_progress) self.board:generate(diff, on_progress) end)
@@ -95,6 +100,8 @@ function MosaicScreen:buildLayout()
             { text = _("New game"),            callback = function() self:onNewGame() end },
             self:makeDailyButtonConfig(),
             { text = self:getGridButtonText(), callback = function() self:openGridMenu() end },
+            { text = T(_("Board: %1"), self.board.grid == "hex" and _("Hexagons") or _("Squares")),
+              callback = function() self:openBoardMenu() end },
             { text = self:getDiffButtonText(), callback = function() self:openDifficultyMenu() end },
             self:makeRulesButtonConfig(GAME_RULES_EN, GAME_RULES_FR),
         }
@@ -119,12 +126,11 @@ function MosaicScreen:buildLayout()
     -- The widget draws its own thick outer border, so the frame only pads.
     local frame_pad = Size.padding.large
     local budget_w, budget_h = self:getBoardBudget(title_bar, controls)
-    self.board_widget = MosaicBoardWidget:new{
-        board        = self.board,
+    self.board_widget = MosaicBoardWidget.forBoard(self.board, {
         max_size     = math.min(budget_w, budget_h) - 2 * frame_pad,
         hint_cell    = function() return self.hint_cell end,
         onCellAction = function(r, c, is_hold) self:onCellAction(r, c, is_hold) end,
-    }
+    })
     local board_frame = FrameContainer:new{
         padding    = frame_pad,
         margin     = 0,
@@ -177,7 +183,10 @@ end
 -- ---------------------------------------------------------------------------
 
 function MosaicScreen:onNewGame()
-    self.board = MosaicBoard:new{ n = self.plugin:getSetting("grid_n", 10) }
+    -- In the Daily Challenge, the day's grid (the same for everyone).
+    self.board = MosaicBoard:new{ n = self.plugin:getSetting("grid_n", 10),
+                                  grid = self:dailyPick({ "square", "hex" })
+                                         or self.plugin:getSetting("grid", "square") }
     local diff = self.plugin:getSetting("difficulty", "medium")
     GenProgress.run(function(on_progress) self.board:generate(diff, on_progress) end)
     self.hint_cell = nil
@@ -240,6 +249,21 @@ function MosaicScreen:openGridMenu()
         on_select = function(sz)
             if sz ~= self.board.n then
                 self.plugin:saveSetting("grid_n", sz)
+                self:onNewGame()
+            end
+        end,
+    }
+end
+
+function MosaicScreen:openBoardMenu()
+    MenuHelper.openPickerMenu{
+        title      = _("Board"),
+        items      = { { id = "square", text = _("Squares") }, { id = "hex", text = _("Hexagons") } },
+        current_id = self.board.grid,
+        parent     = self,
+        on_select  = function(id)
+            if id ~= self.board.grid then
+                self.plugin:saveSetting("grid", id)
                 self:onNewGame()
             end
         end,

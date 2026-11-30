@@ -3,7 +3,8 @@
 -- solution counter.
 --
 -- A clue in cell X counts the shaded cells among X and its (up to) eight
--- neighbours. Cells are numbered (r-1)*n + c; a cell's value is -1 while
+-- neighbours -- six on a board of hexagons, when buildModel is given a
+-- grid_topology. Cells are numbered (r-1)*n + c; a cell's value is -1 while
 -- unknown, 1 shaded, 0 empty.
 --
 -- The logic is graded, so the generator can make a puzzle need exactly a
@@ -51,10 +52,34 @@ local function isFull(clues, n)
     return true
 end
 
--- clues[r][c] = number, or a negative value / nil for no clue.
-function Solver.buildModel(clues, n)
+-- The cells a clue at (r, c) counts: itself and its neighbours, as
+-- indices. topo nil = the square board's 3x3 block.
+local function neighbourhood(r, c, n, topo)
+    local nb = {}
+    if topo then
+        nb[1] = (r - 1) * n + c
+        for _, p in ipairs(topo:neighbours(r, c)) do nb[#nb + 1] = (p.r - 1) * n + p.c end
+        table.sort(nb)
+        return nb
+    end
+    for dr = -1, 1 do
+        for dc = -1, 1 do
+            local rr, cc = r + dr, c + dc
+            if rr >= 1 and rr <= n and cc >= 1 and cc <= n then
+                nb[#nb + 1] = (rr - 1) * n + cc
+            end
+        end
+    end
+    return nb
+end
+Solver.neighbourhood = neighbourhood
+
+-- clues[r][c] = number, or a negative value / nil for no clue. topo
+-- (optional): a hex grid_topology for a board of hexagons.
+function Solver.buildModel(clues, n, topo)
     local full = isFull(clues, n)
-    local shape = full and full_shapes[n]
+    local shape_key = topo and ("hex" .. n) or n
+    local shape = full and full_shapes[shape_key]
     if shape then
         local model = { n = n, ncells = n * n, clues = {}, cellClues = shape.cellClues,
                         pairs = shape.pairs, active = {}, clueAt = shape.clueAt,
@@ -75,15 +100,7 @@ function Solver.buildModel(clues, n)
         for c = 1, n do
             local v = clues[r] and clues[r][c]
             if v and v >= 0 then
-                local nb = {}
-                for dr = -1, 1 do
-                    for dc = -1, 1 do
-                        local rr, cc = r + dr, c + dc
-                        if rr >= 1 and rr <= n and cc >= 1 and cc <= n then
-                            nb[#nb + 1] = (rr - 1) * n + cc
-                        end
-                    end
-                end
+                local nb = neighbourhood(r, c, n, topo)
                 local ci = #model.clues + 1
                 model.clues[ci] = { r = r, c = c, value = v, nb = nb }
                 at[(r - 1) * n + c] = ci
@@ -96,8 +113,9 @@ function Solver.buildModel(clues, n)
             end
         end
     end
-    -- Overlapping clue pairs (centres at most two apart), with the three
-    -- parts of their union precomputed.
+    -- Overlapping clue pairs (centres at most two apart; on hexagons, the
+    -- window holds every cell two steps away, and pairs that share no cell
+    -- are skipped), with the three parts of their union precomputed.
     for ci, a in ipairs(model.clues) do
         for dr = -2, 2 do
             for dc = -2, 2 do
@@ -116,13 +134,15 @@ function Solver.buildModel(clues, n)
                         for _, x in ipairs(b.nb) do
                             if not inA[x] then onlyB[#onlyB + 1] = x end
                         end
-                        local pi = #model.pairs + 1
-                        model.pairs[pi] = {
-                            a = ci, b = cj, shared = shared, onlyA = onlyA, onlyB = onlyB,
-                        }
-                        local la, lb = model.cluePairs[ci], model.cluePairs[cj]
-                        la[#la + 1] = pi
-                        lb[#lb + 1] = pi
+                        if #shared > 0 then
+                            local pi = #model.pairs + 1
+                            model.pairs[pi] = {
+                                a = ci, b = cj, shared = shared, onlyA = onlyA, onlyB = onlyB,
+                            }
+                            local la, lb = model.cluePairs[ci], model.cluePairs[cj]
+                            la[#la + 1] = pi
+                            lb[#lb + 1] = pi
+                        end
                     end
                 end
             end
@@ -133,7 +153,7 @@ function Solver.buildModel(clues, n)
     if full then
         local sc = {}
         for ci, clue in ipairs(model.clues) do sc[ci] = { r = clue.r, c = clue.c, nb = clue.nb } end
-        full_shapes[n] = { clues = sc, cellClues = model.cellClues, pairs = model.pairs,
+        full_shapes[shape_key] = { clues = sc, cellClues = model.cellClues, pairs = model.pairs,
                            clueAt = at, cluePairs = model.cluePairs }
     end
     return model
