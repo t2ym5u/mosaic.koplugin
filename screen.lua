@@ -18,6 +18,7 @@ local _               = require("i18n")
 local T               = require("ffi/util").template
 
 local ScreenBase        = require("screen_base")
+local BoardZoom         = require("board_zoom")
 local MenuHelper        = require("menu_helper")
 local MosaicBoard       = lrequire("board")
 local MosaicBoardWidget = lrequire("board_widget")
@@ -126,10 +127,20 @@ function MosaicScreen:buildLayout()
     -- The widget draws its own thick outer border, so the frame only pads.
     local frame_pad = Size.padding.large
     local budget_w, budget_h = self:getBoardBudget(title_bar, controls)
-    self.board_widget = MosaicBoardWidget.forBoard(self.board, {
-        max_size     = math.min(budget_w, budget_h) - 2 * frame_pad,
-        hint_cell    = function() return self.hint_cell end,
-        onCellAction = function(r, c, is_hold) self:onCellAction(r, c, is_hold) end,
+    local size = math.min(budget_w, budget_h) - 2 * frame_pad
+    local function makeWidget(scale)
+        return MosaicBoardWidget.forBoard(self.board, {
+            max_size     = math.floor(size * scale),
+            hint_cell    = function() return self.hint_cell end,
+            onCellAction = function(r, c, is_hold) self:onCellAction(r, c, is_hold) end,
+        })
+    end
+    self.board_widget = makeWidget(1)
+    -- 12×12 and 15×15 (and the hexagons) have cells under 7 mm.
+    local bw = self.board_widget
+    BoardZoom.attach(self, bw, {
+        cell  = bw.layout and 2 * bw.layout.hw or bw.cell_w,
+        build = makeWidget,
     })
     local board_frame = FrameContainer:new{
         padding    = frame_pad,
@@ -207,6 +218,14 @@ function MosaicScreen:onUndo()
     else
         self:updateStatus(msg)
     end
+end
+
+-- Records (game-common's puzzle_stats.lua): nil until the player solves the
+-- puzzle; the time comes from the board's timer, and a hint keeps it out of
+-- the records.
+function MosaicScreen:solveRecord()
+    if not self.board:checkWin() then return nil end
+    return { size = T("%1×%1", self.board.n), level = self.board.difficulty }
 end
 
 function MosaicScreen:isRoundOver()
